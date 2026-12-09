@@ -13,6 +13,8 @@
   'use strict';
   const SCRIPT_VERSION = '1.0.1';
   const IS_TOP_FRAME = window.top === window;
+  const { getRequestCacheProviderId } = window.LocalBlockTranslatorProviders;
+  const { parseTranslationResponse, validateTranslationResult } = window.LocalBlockTranslatorProviderResponse;
   const MESSAGE_TYPES = {
     TOGGLE_SELECTION_MODE: 'TOGGLE_SELECTION_MODE',
     SETTINGS_UPDATED: 'SETTINGS_UPDATED',
@@ -99,7 +101,6 @@
   let multiSelectionBatchRunning = 0;
   const apiClient = window.LocalBlockTranslatorApi.createApiClient({
     config: CONFIG,
-    sha256Hex,
     getErrorMessage,
     notify
   });
@@ -118,6 +119,7 @@
 
   function handleSettingsApplied() {
     apiClient.resetRuntimeState();
+    uiClient.applyOverlayStyle();
     hotkeySpec = resolveHotkeySpec(CONFIG.hotkey);
     if (!CONFIG.multipleSelectionMode) {
       clearMultiSelectionState();
@@ -832,7 +834,7 @@
     const opts = options || {};
     const segmentsText = JSON.stringify(Array.isArray(payload?.segments) ? payload.segments : []);
     const contextText = JSON.stringify({
-      apiMode: CONFIG.apiMode,
+      apiMode: getRequestCacheProviderId(CONFIG),
       model: CONFIG.model,
       sourceLang: payload?.sourceLang || CONFIG.sourceLang,
       targetLang: payload?.targetLang || CONFIG.targetLang,
@@ -988,11 +990,10 @@
     const instructions = buildInstructionText(payload, CONFIG.responseInstructions, {
       placeholderRules: opts.placeholderRules === true
     });
-    const requestBody = await apiClient.buildTranslationRequestBody(prompt, instructions, {
+    const rawText = await apiClient.translate(prompt, instructions, {
       placeholderRules: opts.placeholderRules === true
     });
 
-    const rawText = await apiClient.callTranslationAPI(requestBody);
     return parseTranslationResponse(rawText);
   }
 
@@ -1158,65 +1159,6 @@
         await sleep(delayMs);
       }
     }
-  }
-
-  function parseTranslationResponse(responseText) {
-    const firstTry = tryParseJsonValue(responseText);
-    if (Array.isArray(firstTry)) return firstTry;
-    if (firstTry && Array.isArray(firstTry.segments)) return firstTry.segments;
-    if (firstTry && typeof firstTry === 'object') {
-      throw new Error('Invalid structured output: missing segments array.');
-    }
-
-    const extracted = extractFirstJsonArrayString(responseText);
-    if (extracted) {
-      const secondTry = tryParseJsonArray(extracted);
-      if (secondTry) return secondTry;
-    }
-
-    throw new Error('Failed to parse translation JSON array.');
-  }
-
-  function tryParseJsonValue(text) {
-    try {
-      return JSON.parse(text);
-    } catch {
-      return null;
-    }
-  }
-
-  function validateTranslationResult(sourceSegments, translatedSegments) {
-    if (!Array.isArray(translatedSegments)) {
-      throw new Error('Translated result is not an array.');
-    }
-
-    if (translatedSegments.length !== sourceSegments.length) {
-      throw new Error(
-        `Segment length mismatch: source=${sourceSegments.length}, translated=${translatedSegments.length}`
-      );
-    }
-
-    const translatedMap = new Map();
-    for (const item of translatedSegments) {
-      if (!item || typeof item.id !== 'string' || typeof item.text !== 'string') {
-        throw new Error('Invalid translated segment shape.');
-      }
-      translatedMap.set(item.id, item.text);
-    }
-
-    if (translatedMap.size !== sourceSegments.length) {
-      throw new Error('Translated ids are duplicated or missing.');
-    }
-
-    const reordered = [];
-    for (const source of sourceSegments) {
-      if (!translatedMap.has(source.id)) {
-        throw new Error(`Missing translation id: ${source.id}`);
-      }
-      reordered.push({ id: source.id, text: translatedMap.get(source.id) || '' });
-    }
-
-    return reordered;
   }
 
   function setTaskStatus(task, status) {
@@ -1557,54 +1499,6 @@
 
     const tag = target.tagName;
     return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
-  }
-
-  function tryParseJsonArray(text) {
-    try {
-      const parsed = JSON.parse(text);
-      return Array.isArray(parsed) ? parsed : null;
-    } catch {
-      return null;
-    }
-  }
-
-  function extractFirstJsonArrayString(text) {
-    const start = text.indexOf('[');
-    if (start < 0) return null;
-
-    let depth = 0;
-    let inString = false;
-    let escaped = false;
-
-    for (let i = start; i < text.length; i += 1) {
-      const ch = text[i];
-
-      if (inString) {
-        if (escaped) {
-          escaped = false;
-        } else if (ch === '\\') {
-          escaped = true;
-        } else if (ch === '"') {
-          inString = false;
-        }
-        continue;
-      }
-
-      if (ch === '"') {
-        inString = true;
-        continue;
-      }
-
-      if (ch === '[') depth += 1;
-      if (ch === ']') {
-        depth -= 1;
-        if (depth === 0) {
-          return text.slice(start, i + 1);
-        }
-      }
-    }
-
-    return null;
   }
 
   function getErrorMessage(error) {

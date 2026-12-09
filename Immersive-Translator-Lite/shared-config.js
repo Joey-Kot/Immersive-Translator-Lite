@@ -13,7 +13,19 @@
   'use strict';
 
   const SETTINGS_SCHEMA_VERSION = 1;
-  const API_MODES = ['responses', 'chat_completions', 'openai_compatible', 'deepseek', 'qwen', 'google'];
+  const { DEFAULT_PROVIDER, getLegacySyncRoute } = window.LocalBlockTranslatorProviders;
+  const LEGACY_GENERATION_DEFAULTS = { temperature: 0, maxOutputTokens: 128000 };
+  const SELECTION_BOX_BORDER_WIDTHS = Object.freeze({
+    dashed: 2,
+    solid: 2,
+    dotted: 2,
+    double: 3,
+    groove: 3,
+    ridge: 3,
+    inset: 3,
+    outset: 3,
+    none: 0
+  });
   const DEFAULT_PROMPT_CACHE_KEY = '188f6fd3-49ea-4f63-ae50-b87cf9574a1a';
   const DEFAULT_PROMPT_CACHE_KEY_PLACEHOLDER = '111acfce-6ac6-4373-bdcb-61455403f3af';
 
@@ -130,7 +142,8 @@
   ].join('\n\n');
 
   const DEFAULT_TRANSLATION_CONFIG = {
-    apiMode: 'responses',
+    apiMode: DEFAULT_PROVIDER,
+    legacyApiRouting: false,
     apiBaseUrl: 'https://api.example.com/v1',
     apiKey: 'sk-xxx',
     model: 'gpt-5.6-luna',
@@ -138,6 +151,7 @@
     targetLang: 'Chinese Simplified',
     responseInstructions: DEFAULT_RESPONSE_INSTRUCTIONS,
     googleCacheEnabled: true,
+    providerPrefixCacheEnabled: false,
     deepSeekThinkingEnabled: true,
     qwenThinkingEnabled: false,
     qwenThinkingBudget: 0,
@@ -171,17 +185,20 @@
     debugResponseLog: false,
     showLauncher: false,
     selectionMode: 'sticky',
+    selectionBoxStyle: 'dashed',
+    selectionBoxOpacity: 50,
     notifyOnDuplicateSelection: true,
     scriptBuildId: '',
     requestTimeoutSeconds: 60,
-    temperature: 0,
-    maxOutputTokens: 128000,
+    temperature: null,
+    maxOutputTokens: null,
     injectIntoIframes: true,
     skipRules: ''
   };
 
   const FIELD_TYPES = {
     apiMode: 'string',
+    legacyApiRouting: 'boolean',
     apiBaseUrl: 'string',
     apiKey: 'string',
     model: 'string',
@@ -189,6 +206,7 @@
     targetLang: 'string',
     responseInstructions: 'string',
     googleCacheEnabled: 'boolean',
+    providerPrefixCacheEnabled: 'boolean',
     deepSeekThinkingEnabled: 'boolean',
     qwenThinkingEnabled: 'boolean',
     qwenThinkingBudget: 'number',
@@ -222,11 +240,13 @@
     debugResponseLog: 'boolean',
     showLauncher: 'boolean',
     selectionMode: 'string',
+    selectionBoxStyle: 'string',
+    selectionBoxOpacity: 'number',
     notifyOnDuplicateSelection: 'boolean',
     scriptBuildId: 'string',
     requestTimeoutSeconds: 'number',
-    temperature: 'number',
-    maxOutputTokens: 'number',
+    temperature: 'optionalNumber',
+    maxOutputTokens: 'optionalNumber',
     injectIntoIframes: 'boolean',
     skipRules: 'string'
   };
@@ -265,14 +285,65 @@
     };
   }
 
+  function createSyncSettings(settings) {
+    const translationConfig = { ...settings.translationConfig };
+    delete translationConfig.responseInstructions;
+    const { apiMode, apiBaseUrl } = translationConfig;
+    const legacyRoute = getLegacySyncRoute(translationConfig);
+    return {
+      ...settings,
+      enabled: settings.enabled && Boolean(legacyRoute),
+      translationConfig: { ...translationConfig, ...legacyRoute },
+      providerSettings: { apiMode, apiBaseUrl, enabled: settings.enabled }
+    };
+  }
+
+  function restoreSyncedSettings(settings) {
+    const provider = settings.providerSettings;
+    if (typeof provider?.apiMode !== 'string' || typeof provider.apiBaseUrl !== 'string') return settings;
+    return {
+      ...settings,
+      enabled: typeof provider.enabled === 'boolean' ? provider.enabled : settings.enabled,
+      translationConfig: { ...settings.translationConfig, apiMode: provider.apiMode, apiBaseUrl: provider.apiBaseUrl }
+    };
+  }
+
+  function normalizeGenerationConfig(config, source) {
+    const defaults = config.legacyApiRouting ? LEGACY_GENERATION_DEFAULTS : DEFAULT_TRANSLATION_CONFIG;
+    for (const key of Object.keys(LEGACY_GENERATION_DEFAULTS)) {
+      const value = source[key];
+      config[key] = value === null || Number.isFinite(value) ? value : defaults[key];
+    }
+  }
+
+  function normalizeSelectionBoxConfig(config) {
+    if (!Object.hasOwn(SELECTION_BOX_BORDER_WIDTHS, config.selectionBoxStyle)) {
+      config.selectionBoxStyle = DEFAULT_TRANSLATION_CONFIG.selectionBoxStyle;
+    }
+    config.selectionBoxOpacity = Math.round(Math.min(100, Math.max(0, config.selectionBoxOpacity)));
+  }
+
+  function applySelectionBoxAppearance(element, borderStyle, opacity = 100) {
+    const width = SELECTION_BOX_BORDER_WIDTHS[borderStyle];
+    element.style.border = `${width}px ${borderStyle} #ff6a00`;
+    element.style.borderRadius = '4px';
+    element.style.background = 'rgba(255,106,0,0.08)';
+    element.style.opacity = String(opacity / 100);
+  }
+
   window.LocalBlockTranslatorSharedConfig = {
     SETTINGS_SCHEMA_VERSION,
-    API_MODES,
+    SELECTION_BOX_BORDER_WIDTHS,
     DEFAULT_RESPONSE_INSTRUCTIONS,
     DEFAULT_TRANSLATION_CONFIG,
     FIELD_TYPES,
     CONSTANTS,
     createDefaultTranslationConfig,
-    createDefaultSettings
+    createDefaultSettings,
+    createSyncSettings,
+    restoreSyncedSettings,
+    normalizeGenerationConfig,
+    normalizeSelectionBoxConfig,
+    applySelectionBoxAppearance
   };
 })();

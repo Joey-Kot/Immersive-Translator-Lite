@@ -12,14 +12,14 @@
 'use strict';
 
 const SHARED_CONFIG = window.LocalBlockTranslatorSharedConfig;
+const PROVIDER_CONFIG = window.LocalBlockTranslatorProviders;
+const PROVIDER_CACHE = window.LocalBlockTranslatorProviderCache;
 const SETTINGS_SCHEMA_VERSION = SHARED_CONFIG.SETTINGS_SCHEMA_VERSION;
-const API_MODES = SHARED_CONFIG.API_MODES;
 const DEFAULT_CONFIG_BASE = SHARED_CONFIG.DEFAULT_TRANSLATION_CONFIG;
 const FIELD_TYPES = SHARED_CONFIG.FIELD_TYPES;
 const MESSAGE_TYPES = {
   SETTINGS_UPDATED: 'SETTINGS_UPDATED',
-  CLEAR_REQUEST_CACHE: 'CLEAR_REQUEST_CACHE',
-  API_REQUEST: 'API_REQUEST'
+  CLEAR_REQUEST_CACHE: 'CLEAR_REQUEST_CACHE'
 };
 const REQUEST_CACHE_STORAGE_PREFIX = SHARED_CONFIG.CONSTANTS.REQUEST_CACHE_STORAGE_PREFIX;
 const RESPONSE_INSTRUCTIONS_STORAGE_KEY = SHARED_CONFIG.CONSTANTS.RESPONSE_INSTRUCTIONS_STORAGE_KEY;
@@ -100,6 +100,8 @@ const I18N_TEXT = {
       enabled: '插件开关',
       uiTheme: '主题',
       apiMode: 'API Provider',
+      selectionBoxStyle: '选框样式',
+      selectionBoxOpacity: '选框不透明度',
       injectIntoIframes: '在 iframe 中生效',
       apiBaseUrl: 'API 端点地址',
       apiKey: '访问令牌',
@@ -126,13 +128,14 @@ const I18N_TEXT = {
       serviceTier: 'Service Tier',
       reasoningEffort: '推理强度',
       reasoningSummary: 'Reasoning Summary',
-      googleCacheEnabled: 'Google 缓存',
+      googleCacheEnabled: 'Gemini 显式前缀缓存',
+      providerPrefixCacheEnabled: '服务端显式前缀缓存',
       deepSeekThinkingEnabled: 'DeepSeek 思考模式',
       qwenThinkingEnabled: 'Qwen Thinking',
       qwenThinkingBudget: 'Thinking Budget',
       promptCacheKey: '提示词缓存键（普通模式）',
       promptCacheKeyPlaceholder: '提示词缓存键（占位符模式）',
-      promptCacheRetention: 'Google 缓存保留时长',
+      promptCacheRetention: '前缀缓存保留时长',
       structuredOutputAutoFallback: '结构化输出自动降级',
       enableTouchShortcuts: '触控快捷操作',
       threeFingerCancelEnabled: '三指取消',
@@ -151,12 +154,13 @@ const I18N_TEXT = {
     switchTexts: {
       enabled: '启用翻译插件',
       injectIntoIframes: '允许在所有注入 frame 中运行',
-      structuredOutputAutoFallback: '结构化输出失败时自动降级一次',
+      structuredOutputAutoFallback: '接口拒绝当前格式时，尝试兼容的 JSON 输出方式',
       multipleSelectionMode: '按住多选键可连续选择多个 DOM 块',
       multipleSelectionMergeRequest: '松开多选键后将已选块合并翻译请求',
       requestCacheEnabled: '开启请求结果缓存',
       promptCachePrewarmEnabled: '连续未命中达到阈值时自动预热',
-      googleCacheEnabled: '启用 Google System Instructions 缓存',
+      googleCacheEnabled: '缓存固定系统提示词',
+      providerPrefixCacheEnabled: '缓存固定系统提示词',
       deepSeekThinkingEnabled: '启用 DeepSeek thinking',
       qwenThinkingEnabled: '启用 Qwen thinking',
       enableTouchShortcuts: '双击进入、三指取消',
@@ -167,21 +171,26 @@ const I18N_TEXT = {
       debugProcessLog: '输出分批/校验流程调试日志',
       debugReorder: '输出重排翻译调试日志',
       debugRequestLog: '输出完整请求体 JSON 到控制台',
-      debugResponseLog: '输出完整返回值 JSON 到控制台'
+      debugResponseLog: '输出完整响应正文到控制台'
     },
     tooltips: {
       qwenApiEndpoint:
-        '纯文本模型（如 qwen-plus）：https://dashscope.aliyuncs.com/api/v1/services/aigc/text-generation/generation\n多模态模型（如 qwen3.7-plus 或 qwen3-vl-plus）：https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation',
+        '新配置可填写 DashScope 基础地址或完整端点。旧 Qwen 配置继续直接使用保存的完整端点。',
+      vertexApiEndpoint:
+        '填写包含 /v1/projects/{project}/locations/{location}/publishers/google 的 API 地址。访问令牌使用 Google Cloud OAuth 访问令牌。',
       qwenThinkingBudget:
         '用于 Qwen3.7、Qwen3.6、Qwen3.5、Qwen3-VL、Qwen3 的商业版与开源版模型。',
       reasoningEffort: 'Qwen Provider 下该参数用于控制 DeepSeek-V4 系列的推理力度。'
     },
     placeholders: {
       apiBaseUrl: 'https://api.example.com/v1',
+      generationDefault: '自动',
       skipRules:
         '每行一个域名，命中的页面会跳过注入。\n支持行尾逗号，只会提取域名。\n\n示例：\nexample.com\nhttps://docs.example.com/path,\n*.example.org',
       qwenApiEndpoint:
-        'https://dashscope.aliyuncs.com/api/v1/services/aigc/text-generation/generation'
+        'https://dashscope.aliyuncs.com/api/v1',
+      vertexApiEndpoint:
+        'https://aiplatform.googleapis.com/v1/projects/{project}/locations/{location}/publishers/google'
     },
     options: {
       uiTheme: {
@@ -189,13 +198,16 @@ const I18N_TEXT = {
         light: '浅色模式',
         dark: '夜间模式'
       },
-      apiMode: {
-        responses: 'OpenAI Responses',
-        chat_completions: 'OpenAI Completions',
-        openai_compatible: 'OpenAI-Compatible',
-        deepseek: 'DeepSeek',
-        qwen: 'Qwen',
-        google: 'Google'
+      selectionBoxStyle: {
+        dashed: '虚线',
+        solid: '实线',
+        dotted: '点线',
+        double: '双线',
+        groove: '凹槽',
+        ridge: '凸棱',
+        inset: '内嵌',
+        outset: '外凸',
+        none: '仅显示蒙层'
       },
       selectionMode: {
         sticky: '连续选择（sticky）',
@@ -209,7 +221,7 @@ const I18N_TEXT = {
       },
       outputFormat: {
         json_schema: '结构化 JSON（推荐）',
-        none: '不限制（纯文本）'
+        none: '仅提示词约束 JSON'
       },
       serviceTier: {
         default: 'default',
@@ -231,8 +243,8 @@ const I18N_TEXT = {
         detailed: 'detailed（详细）'
       },
       promptCacheRetention: {
-        in_memory: 'in_memory（仅内存）',
-        '24h': '24h（24小时）'
+        in_memory: '1 小时',
+        '24h': '24 小时'
       }
     }
   },
@@ -303,6 +315,8 @@ const I18N_TEXT = {
       enabled: 'Extension Enable',
       uiTheme: 'Theme',
       apiMode: 'API Provider',
+      selectionBoxStyle: 'Selection Box Style',
+      selectionBoxOpacity: 'Selection Box Opacity',
       injectIntoIframes: 'Enable in iFrames',
       apiBaseUrl: 'API Endpoint URL',
       apiKey: 'Access Token',
@@ -329,13 +343,14 @@ const I18N_TEXT = {
       serviceTier: 'Service Tier',
       reasoningEffort: 'Reasoning Effort',
       reasoningSummary: 'Reasoning Summary',
-      googleCacheEnabled: 'Google Cache',
+      googleCacheEnabled: 'Gemini Explicit Prefix Cache',
+      providerPrefixCacheEnabled: 'Explicit Provider Prefix Cache',
       deepSeekThinkingEnabled: 'DeepSeek Thinking',
       qwenThinkingEnabled: 'Qwen Thinking',
       qwenThinkingBudget: 'Thinking Budget',
       promptCacheKey: 'Prompt Cache Key (Normal Mode)',
       promptCacheKeyPlaceholder: 'Prompt Cache Key (Placeholder Mode)',
-      promptCacheRetention: 'Google Cache Retention',
+      promptCacheRetention: 'Prefix Cache Retention',
       structuredOutputAutoFallback: 'Structured Output Auto Fallback',
       enableTouchShortcuts: 'Touch Shortcuts',
       threeFingerCancelEnabled: 'Three-Finger Cancel',
@@ -354,12 +369,13 @@ const I18N_TEXT = {
     switchTexts: {
       enabled: 'Enable translator extension',
       injectIntoIframes: 'Run in every injected frame',
-      structuredOutputAutoFallback: 'Retry once without structured output when unsupported',
+      structuredOutputAutoFallback: 'Try a compatible JSON output mode if the endpoint rejects the current format',
       multipleSelectionMode: 'Hold a modifier key to select multiple DOM blocks',
       multipleSelectionMergeRequest: 'Merge selected blocks into one translation dispatch on key release',
       requestCacheEnabled: 'Enable request result cache',
       promptCachePrewarmEnabled: 'Prewarm automatically after consecutive cache misses',
-      googleCacheEnabled: 'Enable Google System Instructions cache',
+      googleCacheEnabled: 'Cache the fixed system instructions',
+      providerPrefixCacheEnabled: 'Cache the fixed system instructions',
       deepSeekThinkingEnabled: 'Enable DeepSeek thinking',
       qwenThinkingEnabled: 'Enable Qwen thinking',
       enableTouchShortcuts: 'Double-tap to enter, three-finger to cancel',
@@ -370,21 +386,26 @@ const I18N_TEXT = {
       debugProcessLog: 'Print batching/validation process logs',
       debugReorder: 'Print reorder debug logs',
       debugRequestLog: 'Print full request body JSON to console',
-      debugResponseLog: 'Print full response JSON to console'
+      debugResponseLog: 'Print full response body to console'
     },
     tooltips: {
       qwenApiEndpoint:
-        'Text models, such as qwen-plus: https://dashscope.aliyuncs.com/api/v1/services/aigc/text-generation/generation\nMultimodal models, such as qwen3.7-plus or qwen3-vl-plus: https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation',
+        'For new configurations, enter a DashScope base URL or a full endpoint. Existing Qwen configurations use the full endpoint as saved.',
+      vertexApiEndpoint:
+        'Include /v1/projects/{project}/locations/{location}/publishers/google in the base URL. Enter a Google Cloud OAuth access token.',
       qwenThinkingBudget:
         'For Qwen3.7, Qwen3.6, Qwen3.5, Qwen3-VL, and Qwen3 commercial/open-source models.',
       reasoningEffort: 'For Qwen Provider, this DashScope parameter controls DeepSeek-V4 reasoning effort.'
     },
     placeholders: {
       apiBaseUrl: 'https://api.example.com/v1',
+      generationDefault: 'Automatic',
       skipRules:
         'One domain per line. Matching pages skip injection.\nTrailing commas are allowed; only the domain is extracted.\n\nExamples:\nexample.com\nhttps://docs.example.com/path,\n*.example.org',
       qwenApiEndpoint:
-        'https://dashscope.aliyuncs.com/api/v1/services/aigc/text-generation/generation'
+        'https://dashscope.aliyuncs.com/api/v1',
+      vertexApiEndpoint:
+        'https://aiplatform.googleapis.com/v1/projects/{project}/locations/{location}/publishers/google'
     },
     options: {
       uiTheme: {
@@ -392,13 +413,16 @@ const I18N_TEXT = {
         light: 'Light',
         dark: 'Dark'
       },
-      apiMode: {
-        responses: 'OpenAI Responses',
-        chat_completions: 'OpenAI Completions',
-        openai_compatible: 'OpenAI-Compatible',
-        deepseek: 'DeepSeek',
-        qwen: 'Qwen',
-        google: 'Google'
+      selectionBoxStyle: {
+        dashed: 'Dashed',
+        solid: 'Solid',
+        dotted: 'Dotted',
+        double: 'Double',
+        groove: 'Groove',
+        ridge: 'Ridge',
+        inset: 'Inset',
+        outset: 'Outset',
+        none: 'Fill only'
       },
       selectionMode: {
         sticky: 'Sticky (continuous selection)',
@@ -412,7 +436,7 @@ const I18N_TEXT = {
       },
       outputFormat: {
         json_schema: 'Structured JSON (recommended)',
-        none: 'Unrestricted (plain text)'
+        none: 'Prompt-based JSON'
       },
       serviceTier: {
         default: 'default',
@@ -434,8 +458,8 @@ const I18N_TEXT = {
         detailed: 'detailed'
       },
       promptCacheRetention: {
-        in_memory: 'in_memory (memory only)',
-        '24h': '24h'
+        in_memory: '1 hour',
+        '24h': '24 hours'
       }
     }
   }
@@ -443,6 +467,7 @@ const I18N_TEXT = {
 
 let currentLocale = 'zh';
 let isApiKeyVisible = false;
+let legacyApiRouting = false;
 
 const OPENAI_REASONING_EFFORT_VALUES = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh'];
 const GOOGLE_REASONING_EFFORT_VALUES = ['minimal', 'low', 'medium', 'high'];
@@ -463,7 +488,7 @@ function normalizeValueByType(rawValue, defaultValue, type) {
 
 function normalizeSettings(input) {
   const defaults = getDefaultConfig();
-  const source = input && typeof input === 'object' ? input : {};
+  const source = input && typeof input === 'object' ? SHARED_CONFIG.restoreSyncedSettings(input) : {};
   const result = {
     version: Number.isFinite(source.version) ? source.version : SETTINGS_SCHEMA_VERSION,
     enabled: typeof source.enabled === 'boolean' ? source.enabled : true,
@@ -475,6 +500,7 @@ function normalizeSettings(input) {
     source.translationConfig && typeof source.translationConfig === 'object' ? source.translationConfig : {};
 
   for (const [key, type] of Object.entries(FIELD_TYPES)) {
+    if (type === 'optionalNumber') continue;
     result.translationConfig[key] = normalizeValueByType(sourceConfig[key], defaults[key], type);
   }
   if (!Object.prototype.hasOwnProperty.call(sourceConfig, 'promptCacheKeyPlaceholder')) {
@@ -486,12 +512,9 @@ function normalizeSettings(input) {
   if (!['default', 'fast', 'ultrafast'].includes(result.translationConfig.serviceTier)) {
     result.translationConfig.serviceTier = defaults.serviceTier;
   }
-  if (!API_MODES.includes(result.translationConfig.apiMode)) {
-    result.translationConfig.apiMode = defaults.apiMode;
-  }
-  if (result.translationConfig.apiMode === 'openai_compatible') {
-    result.translationConfig.outputFormat = 'none';
-  }
+  PROVIDER_CONFIG.normalizeProviderConfig(result.translationConfig);
+  SHARED_CONFIG.normalizeGenerationConfig(result.translationConfig, sourceConfig);
+  SHARED_CONFIG.normalizeSelectionBoxConfig(result.translationConfig);
   if (
     !Number.isFinite(result.translationConfig.qwenThinkingBudget) ||
     result.translationConfig.qwenThinkingBudget <= 0
@@ -535,6 +558,7 @@ function normalizeSettings(input) {
 
 function getValueForField(field, type) {
   if (type === 'boolean') return Boolean(field.checked);
+  if (type === 'optionalNumber') return field.value === '' ? null : field.valueAsNumber;
   if (type === 'number') {
     const parsed = Number(field.value);
     return Number.isFinite(parsed) ? parsed : NaN;
@@ -604,12 +628,28 @@ function closeOtherCustomSelects(currentSelect) {
   }
 }
 
+function createSelectionBoxPreview() {
+  const preview = document.createElement('span');
+  preview.className = 'selection-box-preview';
+  preview.setAttribute('aria-hidden', 'true');
+  preview.append(document.createElement('span'));
+  return preview;
+}
+
+function updateSelectionBoxPreview(select) {
+  const preview = getCustomSelectState(select)?.selectionBoxPreview;
+  if (!preview) return;
+  const opacity = document.getElementById('selectionBoxOpacity').valueAsNumber;
+  SHARED_CONFIG.applySelectionBoxAppearance(preview.firstElementChild, select.value, opacity);
+}
+
 function syncCustomSelect(select) {
   const state = getCustomSelectState(select);
   if (!state) return;
 
   state.value.textContent = getSelectOptionText(select);
   state.button.disabled = select.disabled;
+  updateSelectionBoxPreview(select);
   state.menu.replaceChildren(
     ...Array.from(select.options).map((option) => {
       const item = document.createElement('button');
@@ -617,6 +657,11 @@ function syncCustomSelect(select) {
       item.className = 'custom-select-option';
       item.dataset.value = option.value;
       item.textContent = option.textContent;
+      if (state.selectionBoxPreview) {
+        const preview = createSelectionBoxPreview();
+        SHARED_CONFIG.applySelectionBoxAppearance(preview.firstElementChild, option.value);
+        item.append(preview);
+      }
       item.setAttribute('role', 'option');
       item.setAttribute('aria-selected', option.selected ? 'true' : 'false');
       item.disabled = option.disabled;
@@ -662,6 +707,8 @@ function enhanceSelect(select) {
 
   const wrapper = document.createElement('div');
   wrapper.className = 'custom-select';
+  const selectionBoxPreview = select.id === 'selectionBoxStyle' ? createSelectionBoxPreview() : null;
+  if (selectionBoxPreview) wrapper.classList.add('selection-box-select');
 
   const button = document.createElement('button');
   button.type = 'button';
@@ -680,14 +727,16 @@ function enhanceSelect(select) {
   menu.className = 'custom-select-menu';
   menu.setAttribute('role', 'listbox');
 
-  button.append(value, arrow);
+  button.append(value);
+  if (selectionBoxPreview) button.append(selectionBoxPreview);
+  button.append(arrow);
   select.before(wrapper);
   wrapper.append(select, button, menu);
   select.classList.add('native-select');
   select.tabIndex = -1;
   select.setAttribute('aria-hidden', 'true');
 
-  select._customSelectState = { wrapper, button, value, menu };
+  select._customSelectState = { wrapper, button, value, menu, selectionBoxPreview };
 
   button.addEventListener('click', () => {
     const isOpen = wrapper.classList.contains('open');
@@ -833,16 +882,17 @@ function applySelectOptionTexts(selectId, optionMap) {
 }
 
 function getReasoningEffortValuesForApiMode(apiMode) {
-  if (apiMode === 'deepseek') return DEEPSEEK_REASONING_EFFORT_VALUES;
-  if (apiMode === 'qwen') return QWEN_REASONING_EFFORT_VALUES;
-  if (apiMode === 'google') return GOOGLE_REASONING_EFFORT_VALUES;
+  const provider = PROVIDER_CONFIG.getProvider(apiMode);
+  if (apiMode === 'deepseek_chat_completions') return DEEPSEEK_REASONING_EFFORT_VALUES;
+  if (PROVIDER_CONFIG.isQwen(provider)) return QWEN_REASONING_EFFORT_VALUES;
+  if (provider.format === 'gemini') return GOOGLE_REASONING_EFFORT_VALUES;
   return OPENAI_REASONING_EFFORT_VALUES;
 }
 
 function getDefaultReasoningEffortForApiMode(apiMode) {
-  if (apiMode === 'deepseek') return 'high';
-  if (apiMode === 'qwen') return 'high';
-  if (apiMode === 'google') return 'medium';
+  const provider = PROVIDER_CONFIG.getProvider(apiMode);
+  if (apiMode === 'deepseek_chat_completions' || PROVIDER_CONFIG.isQwen(provider)) return 'high';
+  if (provider.format === 'gemini') return 'medium';
   return DEFAULT_CONFIG_BASE.reasoningEffort;
 }
 
@@ -943,15 +993,24 @@ function applyI18n() {
   }
 
   for (const [fieldId, tooltip] of Object.entries(text.tooltips || {})) {
-    if (fieldId === 'reasoningEffort' || fieldId === 'qwenApiEndpoint') continue;
+    if (['reasoningEffort', 'qwenApiEndpoint', 'vertexApiEndpoint'].includes(fieldId)) continue;
     setLabelTooltip(fieldId, text.labels[fieldId], tooltip);
   }
 
   document.getElementById('apiBaseUrl').placeholder = text.placeholders.apiBaseUrl;
   document.getElementById('skipRules').placeholder = text.placeholders.skipRules;
+  document.getElementById('maxOutputTokens').placeholder = text.placeholders.generationDefault;
+  document.getElementById('temperature').placeholder = text.placeholders.generationDefault;
 
   applySelectOptionTexts('uiTheme', text.options.uiTheme);
-  applySelectOptionTexts('apiMode', text.options.apiMode);
+  document.getElementById('apiMode').replaceChildren(
+    ...PROVIDER_CONFIG.PROVIDERS.map(({ id, label }) => new Option(label, id))
+  );
+  document.getElementById('selectionBoxStyle').replaceChildren(
+    ...Object.keys(SHARED_CONFIG.SELECTION_BOX_BORDER_WIDTHS).map(
+      (style) => new Option(text.options.selectionBoxStyle[style], style)
+    )
+  );
   applySelectOptionTexts('selectionMode', text.options.selectionMode);
   applySelectOptionTexts('multipleSelectionModeHotkey', text.options.multipleSelectionModeHotkey);
   applySelectOptionTexts('outputFormat', text.options.outputFormat);
@@ -1024,38 +1083,60 @@ function applyTheme(themeMode) {
   }
 }
 
+function updatePrefixCacheVisibility(provider) {
+  const model = document.getElementById('model').value;
+  const googleCanCache = PROVIDER_CACHE.supportsGooglePrefixCache(model);
+  const geminiExplicit = provider.id === 'google_gemini' && googleCanCache;
+  const vertexExplicit = provider.id === 'google_vertex_ai' && googleCanCache;
+  const visibility = {
+    'google-only': geminiExplicit,
+    'provider-prefix-cache': provider.id === 'google_vertex_ai'
+      ? vertexExplicit
+      : PROVIDER_CACHE.supportsOptionalPrefixCache(provider, model),
+    'prefix-cache-lifetime': geminiExplicit || vertexExplicit || provider.id === 'baidu_qianfan',
+    'cache-routing': PROVIDER_CACHE.supportsPromptCacheKey(provider),
+    'cache-prewarm': PROVIDER_CACHE.supportsPromptCachePrewarm(provider, model)
+  };
+  for (const [attribute, visible] of Object.entries(visibility)) {
+    for (const field of document.querySelectorAll('[data-' + attribute + '="true"]')) {
+      field.hidden = !visible;
+    }
+  }
+}
+
 function applyApiModeVisibility(apiMode) {
   applyReasoningEffortOptions(apiMode);
   const text = getTextBundle();
-  const isChatCompletions = apiMode === 'chat_completions';
-  const isOpenAiCompatible = apiMode === 'openai_compatible';
-  const isDeepSeek = apiMode === 'deepseek';
-  const isQwen = apiMode === 'qwen';
-  const isGoogle = apiMode === 'google';
+  const provider = PROVIDER_CONFIG.getProvider(apiMode);
+  const isOpenAi = ['openai_chat_completions', 'openai_responses'].includes(apiMode);
+  const isCustom = apiMode === 'custom_openai_compatible';
+  const isDeepSeek = apiMode === 'deepseek_chat_completions';
+  const isQwen = PROVIDER_CONFIG.isQwen(provider);
+  const isGoogle = apiMode === 'google_gemini';
+  const isVertex = apiMode === 'google_vertex_ai';
   const isDeepSeekThinkingOff =
     isDeepSeek && document.getElementById('deepSeekThinkingEnabled')?.checked === false;
   const isQwenThinkingOff =
     isQwen && document.getElementById('qwenThinkingEnabled')?.checked === false;
   const apiBaseUrl = document.getElementById('apiBaseUrl');
-  if (apiBaseUrl) {
-    apiBaseUrl.placeholder = isQwen ? text.placeholders.qwenApiEndpoint : text.placeholders.apiBaseUrl;
-  }
   if (isQwen) {
+    const qwenBaseUrl = text.placeholders.qwenApiEndpoint;
+    apiBaseUrl.placeholder = legacyApiRouting
+      ? PROVIDER_CONFIG.buildEndpoint({ apiMode, apiBaseUrl: qwenBaseUrl })
+      : qwenBaseUrl;
     setLabelTooltip('apiBaseUrl', text.labels.apiBaseUrl, text.tooltips.qwenApiEndpoint);
+  } else if (isVertex) {
+    apiBaseUrl.placeholder = text.placeholders.vertexApiEndpoint;
+    setLabelTooltip('apiBaseUrl', text.labels.apiBaseUrl, text.tooltips.vertexApiEndpoint);
   } else {
+    apiBaseUrl.placeholder = text.placeholders.apiBaseUrl;
     setLabelText('apiBaseUrl', text.labels.apiBaseUrl);
-  }
-  if (isOpenAiCompatible) {
-    const outputFormat = document.getElementById('outputFormat');
-    if (outputFormat) {
-      outputFormat.value = 'none';
-      syncCustomSelect(outputFormat);
-    }
   }
 
   const reasoningEffortFields = document.querySelectorAll('[data-reasoning-effort-field="true"]');
+  const hasReasoningEffort = isOpenAi || isCustom || isDeepSeek || isQwen || isGoogle || isVertex;
   for (const field of reasoningEffortFields) {
-    field.hidden = isDeepSeekThinkingOff || isQwenThinkingOff;
+    field.hidden = !hasReasoningEffort || isDeepSeekThinkingOff || isQwenThinkingOff;
     if (isQwen) {
       setLabelTooltip('reasoningEffort', text.labels.reasoningEffort, text.tooltips.reasoningEffort);
     } else {
@@ -1065,18 +1146,15 @@ function applyApiModeVisibility(apiMode) {
 
   const responsesOnlyFields = document.querySelectorAll('[data-responses-only="true"]');
   for (const field of responsesOnlyFields) {
-    field.hidden = isChatCompletions || isOpenAiCompatible || isDeepSeek || isQwen || isGoogle;
+    field.hidden = apiMode !== 'openai_responses';
   }
 
   const openAiOnlyFields = document.querySelectorAll('[data-openai-only="true"]');
   for (const field of openAiOnlyFields) {
-    field.hidden = !['responses', 'chat_completions'].includes(apiMode);
+    field.hidden = !isOpenAi;
   }
 
-  const googleOnlyFields = document.querySelectorAll('[data-google-only="true"]');
-  for (const field of googleOnlyFields) {
-    field.hidden = !isGoogle;
-  }
+  updatePrefixCacheVisibility(provider);
 
   const qwenOnlyFields = document.querySelectorAll('[data-qwen-only="true"]');
   for (const field of qwenOnlyFields) {
@@ -1091,21 +1169,6 @@ function applyApiModeVisibility(apiMode) {
   const deepSeekOnlyFields = document.querySelectorAll('[data-deepseek-only="true"]');
   for (const field of deepSeekOnlyFields) {
     field.hidden = !isDeepSeek;
-  }
-
-  const noPromptCacheFields = document.querySelectorAll('[data-no-prompt-cache="true"]');
-  for (const field of noPromptCacheFields) {
-    field.hidden = isGoogle || isDeepSeek || isQwen || isOpenAiCompatible;
-  }
-
-  const deepSeekHiddenFields = document.querySelectorAll('[data-deepseek-hidden="true"]');
-  for (const field of deepSeekHiddenFields) {
-    field.hidden = isDeepSeek || isQwen || isOpenAiCompatible;
-  }
-
-  const openAiCompatibleHiddenFields = document.querySelectorAll('[data-openai-compatible-hidden="true"]');
-  for (const field of openAiCompatibleHiddenFields) {
-    field.hidden = isOpenAiCompatible;
   }
 
   updateApiEndpointPreview();
@@ -1189,14 +1252,14 @@ function updateApiEndpointPreview() {
   const preview = document.getElementById('apiEndpointPreview');
   if (!preview) return;
 
-  const apiBaseUrl = String(document.getElementById('apiBaseUrl')?.value || '').trim();
+  const apiBaseUrl = String(document.getElementById('apiBaseUrl')?.value || '');
   const model = String(document.getElementById('model')?.value || '').trim();
   const apiMode = document.getElementById('apiMode')?.value || DEFAULT_CONFIG_BASE.apiMode;
   preview.classList.remove('invalid');
 
-  if (!apiBaseUrl) {
+  if (!apiBaseUrl.trim()) {
     preview.textContent =
-      apiMode === 'qwen'
+      legacyApiRouting && PROVIDER_CONFIG.isQwen(PROVIDER_CONFIG.getProvider(apiMode))
         ? getTextBundle().status.qwenEndpointPreviewEmpty
         : getTextBundle().status.apiEndpointPreviewEmpty;
     return;
@@ -1204,7 +1267,7 @@ function updateApiEndpointPreview() {
 
   try {
     validateConnectionTestBaseUrl(apiBaseUrl);
-    preview.textContent = buildConnectionTestEndpoint(apiBaseUrl, model, apiMode);
+    preview.textContent = PROVIDER_CONFIG.buildEndpoint({ apiBaseUrl, model, apiMode, legacyApiRouting });
   } catch (error) {
     preview.classList.add('invalid');
     preview.textContent = String(error?.message || error);
@@ -1245,108 +1308,31 @@ async function clearRequestCache() {
 }
 
 async function testConnection(config) {
-  const apiBaseUrl = String(config.apiBaseUrl || '').trim();
   const apiKey = String(config.apiKey || '').trim();
   const model = String(config.model || '').trim();
-  const apiMode = API_MODES.includes(config.apiMode) ? config.apiMode : 'responses';
-
-  if (!apiBaseUrl || !apiKey || !model) {
-    throw new Error(getTextBundle().status.connectionMissingConfig);
+  const messages = getTextBundle().status;
+  if (!config.apiBaseUrl.trim() || !apiKey || !model) {
+    throw new Error(messages.connectionMissingConfig);
   }
-
-  const timeoutSeconds = Number.isFinite(config.requestTimeoutSeconds) && config.requestTimeoutSeconds > 0
-    ? config.requestTimeoutSeconds
-    : DEFAULT_CONFIG_BASE.requestTimeoutSeconds;
-  const timeoutMs = timeoutSeconds * 1000;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  validateConnectionTestBaseUrl(apiBaseUrl);
-  const endpoint = buildConnectionTestEndpoint(apiBaseUrl, model, apiMode);
-  const requestBody = buildConnectionTestRequestBody(model, apiMode, config);
-  const headers = buildConnectionTestHeaders(apiKey, apiMode);
-
-  try {
-    const response = await sendApiRequestViaBackground(endpoint, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(requestBody),
-      signal: controller.signal
-    }, timeoutMs);
-
-    if (!response.ok) {
-      const errText = await response.text().catch(() => '');
-      throw new Error(`API HTTP ${response.status}: ${errText.slice(0, 300)}`);
-    }
-
-    const json = await response.json().catch(() => null);
-    validateConnectionTestResponse(json, apiMode);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-async function sendApiRequestViaBackground(endpoint, fetchOptions, timeoutMs) {
-  if (!chrome?.runtime?.sendMessage) {
-    throw new Error('Extension background API proxy is unavailable.');
-  }
-
-  const signal = fetchOptions.signal;
-  if (signal?.aborted) {
-    throw new DOMException('The operation was aborted.', 'AbortError');
-  }
-
-  let abortHandler = null;
-  const abortPromise = new Promise((_, reject) => {
-    if (!signal) return;
-    abortHandler = () => reject(new DOMException('The operation was aborted.', 'AbortError'));
-    signal.addEventListener('abort', abortHandler, { once: true });
-  });
-
-  const requestPromise = chrome.runtime.sendMessage({
-    type: MESSAGE_TYPES.API_REQUEST,
-    payload: {
-      endpoint,
-      method: fetchOptions.method || 'POST',
-      headers: fetchOptions.headers || {},
-      body: fetchOptions.body,
-      timeoutMs
-    }
-  });
-
-  let proxyResult = null;
-  try {
-    proxyResult = await Promise.race(signal ? [requestPromise, abortPromise] : [requestPromise]);
-  } finally {
-    if (signal && abortHandler) {
-      signal.removeEventListener('abort', abortHandler);
-    }
-  }
-
-  if (!proxyResult?.ok) {
-    throw new Error(proxyResult?.error || 'Extension background API proxy failed.');
-  }
-
-  return createProxyResponse(proxyResult.response);
-}
-
-function createProxyResponse(responsePayload) {
-  const payload = responsePayload && typeof responsePayload === 'object' ? responsePayload : {};
-  return {
-    ok: Boolean(payload.ok),
-    status: Number.isFinite(payload.status) ? payload.status : 0,
-    statusText: typeof payload.statusText === 'string' ? payload.statusText : '',
-    headers: payload.headers || {},
-    async text() {
-      return typeof payload.text === 'string' ? payload.text : '';
+  validateConnectionTestBaseUrl(config.apiBaseUrl);
+  const apiClient = window.LocalBlockTranslatorApi.createApiClient({
+    config: {
+      ...config, apiKey, model, googleCacheEnabled: false, providerPrefixCacheEnabled: false, promptCachePrewarmEnabled: false
     },
-    async json() {
-      if (payload.json !== null && typeof payload.json !== 'undefined') {
-        return payload.json;
-      }
-      const text = typeof payload.text === 'string' ? payload.text : '';
-      return JSON.parse(text);
-    }
-  };
+    getErrorMessage: (error) => String(error?.message || error),
+    notify: () => {}
+  });
+  const segments = [{ id: '1', text: 'Hello' }];
+  const output = await apiClient.translate(
+    JSON.stringify(segments),
+    'Copy the input text into a JSON object of the form {"segments":[{"id":"1","text":"Hello"}]}. Return only JSON.'
+  );
+  const { parseTranslationResponse, validateTranslationResult } = window.LocalBlockTranslatorProviderResponse;
+  try {
+    validateTranslationResult(segments, parseTranslationResponse(output));
+  } catch (error) {
+    throw new Error(messages.connectionInvalidResponse, { cause: error });
+  }
 }
 
 function validateConnectionTestBaseUrl(apiBaseUrl) {
@@ -1358,190 +1344,6 @@ function validateConnectionTestBaseUrl(apiBaseUrl) {
   }
   if (!['http:', 'https:'].includes(url.protocol)) {
     throw new Error(getTextBundle().status.connectionInvalidBaseUrl);
-  }
-}
-
-function buildConnectionTestEndpoint(apiBaseUrl, model, apiMode) {
-  const baseUrl = apiBaseUrl.replace(/\/$/, '');
-  if (apiMode === 'google') {
-    return `${baseUrl}/${formatGoogleModelPath(model)}:generateContent`;
-  }
-  if (apiMode === 'qwen') {
-    return baseUrl;
-  }
-  const endpointPath =
-    apiMode === 'chat_completions' || apiMode === 'openai_compatible' || apiMode === 'deepseek'
-      ? 'chat/completions'
-      : 'responses';
-  return `${baseUrl}/${endpointPath}`;
-}
-
-function formatGoogleModelPath(model) {
-  const trimmed = String(model || '').trim().replace(/^\/+/, '');
-  return trimmed.startsWith('models/') ? trimmed : `models/${trimmed}`;
-}
-
-function buildConnectionTestRequestBody(model, apiMode, config) {
-  if (apiMode === 'google') {
-    return {
-      contents: [
-        {
-          role: 'user',
-          parts: [{ text: 'ping' }]
-        }
-      ],
-      generationConfig: {
-        maxOutputTokens: 16
-      }
-    };
-  }
-
-  if (apiMode === 'qwen') {
-    const parameters = {
-      result_format: 'message',
-      response_format: {
-        type: 'text'
-      },
-      max_completion_tokens: 16,
-      enable_thinking: config?.qwenThinkingEnabled === true
-    };
-    if (config?.qwenThinkingEnabled === true) {
-      const thinkingBudget = Number.isFinite(config?.qwenThinkingBudget)
-        ? Math.max(1, Math.floor(config.qwenThinkingBudget))
-        : DEFAULT_CONFIG_BASE.qwenThinkingBudget;
-      const reasoningEffort = String(config?.reasoningEffort || '').trim().toLowerCase();
-      parameters.thinking_budget = thinkingBudget;
-      parameters.reasoning_effort = reasoningEffort === 'max' ? 'max' : 'high';
-      parameters.max_completion_tokens = thinkingBudget + 16;
-    }
-    if (Number.isFinite(config?.temperature)) {
-      parameters.temperature = config.temperature;
-    }
-    return {
-      model,
-      input: {
-        messages: [
-          {
-            role: 'user',
-            content: 'ping'
-          }
-        ]
-      },
-      parameters
-    };
-  }
-
-  if (apiMode === 'openai_compatible') {
-    const requestBody = {
-      model,
-      messages: [
-        {
-          role: 'system',
-          content: 'You are a helpful assistant.'
-        },
-        {
-          role: 'user',
-          content: 'ping'
-        }
-      ],
-      temperature: Number.isFinite(config?.temperature) ? config.temperature : DEFAULT_CONFIG_BASE.temperature,
-      max_tokens: 16
-    };
-    const reasoningEffort = String(config?.reasoningEffort || '').trim().toLowerCase();
-    if (reasoningEffort && reasoningEffort !== 'none') {
-      requestBody.reasoning_effort = reasoningEffort;
-    }
-    return requestBody;
-  }
-
-  if (apiMode === 'chat_completions' || apiMode === 'deepseek') {
-    const requestBody = {
-      model,
-      messages: [
-        {
-          role: 'user',
-          content: 'ping'
-        }
-      ],
-      ...(apiMode === 'deepseek' ? { max_tokens: 16 } : { max_completion_tokens: 16 })
-    };
-    if (apiMode === 'deepseek') {
-      const reasoningEffort = String(config?.reasoningEffort || '').trim().toLowerCase();
-      const thinkingEnabled = config?.deepSeekThinkingEnabled !== false && reasoningEffort !== 'none';
-      requestBody.thinking = {
-        type: thinkingEnabled ? 'enabled' : 'disabled'
-      };
-      if (thinkingEnabled) {
-        requestBody.reasoning_effort = reasoningEffort === 'max' || reasoningEffort === 'xhigh' ? 'max' : 'high';
-      }
-    }
-    applyOpenAiServiceTierToRequest(requestBody, apiMode, config);
-    return requestBody;
-  }
-
-  const requestBody = {
-    model,
-    input: 'ping',
-    max_output_tokens: 16
-  };
-  applyOpenAiServiceTierToRequest(requestBody, apiMode, config);
-  return requestBody;
-}
-
-function applyOpenAiServiceTierToRequest(requestBody, apiMode, config) {
-  if (!['responses', 'chat_completions'].includes(apiMode)) return;
-  const serviceTier = String(config?.serviceTier || '').trim().toLowerCase();
-  if (serviceTier === 'fast' || serviceTier === 'ultrafast') {
-    requestBody.service_tier = serviceTier;
-  }
-}
-
-function buildConnectionTestHeaders(apiKey, apiMode) {
-  const headers = {
-    'Content-Type': 'application/json'
-  };
-  if (apiMode === 'google') {
-    headers['x-goog-api-key'] = apiKey;
-  } else {
-    headers.Authorization = `Bearer ${apiKey}`;
-  }
-  return headers;
-}
-
-function validateConnectionTestResponse(json, apiMode) {
-  if (!json || typeof json !== 'object') {
-    throw new Error(getTextBundle().status.connectionInvalidResponse);
-  }
-
-  let isValid = false;
-  if (apiMode === 'google') {
-    isValid = Array.isArray(json.candidates);
-  } else if (apiMode === 'qwen') {
-    isValid =
-      Array.isArray(json?.output?.choices) &&
-      json.output.choices.some((choice) => {
-        const message = choice?.message;
-        return message && typeof message === 'object' && Object.prototype.hasOwnProperty.call(message, 'content');
-      });
-    if (!isValid) {
-      isValid = typeof json?.output?.text === 'string';
-    }
-  } else if (apiMode === 'chat_completions' || apiMode === 'openai_compatible' || apiMode === 'deepseek') {
-    isValid =
-      Array.isArray(json.choices) &&
-      json.choices.some((choice) => {
-        const message = choice?.message;
-        return message && typeof message === 'object' && Object.prototype.hasOwnProperty.call(message, 'content');
-      });
-  } else {
-    isValid =
-      typeof json.output_text === 'string' ||
-      Array.isArray(json.output) ||
-      Object.prototype.hasOwnProperty.call(json, 'output');
-  }
-
-  if (!isValid) {
-    throw new Error(getTextBundle().status.connectionInvalidResponse);
   }
 }
 
@@ -1576,23 +1378,15 @@ async function readSettings() {
 
 async function persistSettings(settings) {
   const normalized = normalizeSettings(settings);
-  const syncSettings = {
-    ...normalized,
-    translationConfig: {
-      ...normalized.translationConfig
-    }
-  };
-  const responseInstructions = syncSettings.translationConfig.responseInstructions;
-  delete syncSettings.translationConfig.responseInstructions;
-
   await chrome.storage.local.set({
-    [RESPONSE_INSTRUCTIONS_STORAGE_KEY]: responseInstructions
+    [RESPONSE_INSTRUCTIONS_STORAGE_KEY]: normalized.translationConfig.responseInstructions
   });
-  await chrome.storage.sync.set({ settings: syncSettings });
+  await chrome.storage.sync.set({ settings: SHARED_CONFIG.createSyncSettings(normalized) });
   return normalized;
 }
 
 function populateForm(settings) {
+  legacyApiRouting = settings.translationConfig.legacyApiRouting;
   setFieldValue(document.getElementById('enabled'), settings.enabled, 'boolean');
   setFieldValue(document.getElementById('uiTheme'), settings.uiTheme, 'string');
 
@@ -1605,7 +1399,15 @@ function populateForm(settings) {
 
   applyTheme(settings.uiTheme);
   applyApiModeVisibility(settings.translationConfig.apiMode);
-  updateApiEndpointPreview();
+  updateSelectionBoxOpacityValue();
+}
+
+function updateSelectionBoxOpacityValue() {
+  const slider = document.getElementById('selectionBoxOpacity');
+  const percentage = `${slider.value}%`;
+  slider.setAttribute('aria-valuetext', percentage);
+  document.getElementById('selectionBoxOpacityValue').textContent = percentage;
+  updateSelectionBoxPreview(document.getElementById('selectionBoxStyle'));
 }
 
 function collectFormSettings() {
@@ -1613,7 +1415,7 @@ function collectFormSettings() {
     version: SETTINGS_SCHEMA_VERSION,
     enabled: Boolean(document.getElementById('enabled').checked),
     uiTheme: document.getElementById('uiTheme').value,
-    translationConfig: {}
+    translationConfig: { legacyApiRouting }
   };
 
   for (const [key, type] of Object.entries(FIELD_TYPES)) {
@@ -1644,6 +1446,7 @@ function normalizeImportedSettings(input) {
   );
   if (hasTranslationConfigFields) {
     const currentSettings = collectFormSettings();
+    if (Object.hasOwn(input, 'apiMode')) currentSettings.translationConfig.legacyApiRouting = false;
     return normalizeSettings({
       ...currentSettings,
       translationConfig: {
@@ -1857,9 +1660,12 @@ function bindUI() {
     }
   });
 
-  for (const fieldId of ['apiBaseUrl', 'apiKey', 'model']) {
+  for (const fieldId of ['apiBaseUrl', 'apiKey', 'model', 'temperature', 'maxOutputTokens']) {
     document.getElementById(fieldId).addEventListener('input', () => {
       setConnectionTestState('idle');
+      if (fieldId === 'model') {
+        updatePrefixCacheVisibility(PROVIDER_CONFIG.getProvider(document.getElementById('apiMode').value));
+      }
       if (fieldId === 'apiBaseUrl' || fieldId === 'model') {
         updateApiEndpointPreview();
       }
@@ -1913,10 +1719,16 @@ function bindUI() {
   });
 
   document.getElementById('apiMode').addEventListener('change', (event) => {
+    legacyApiRouting = false;
     applyApiModeVisibility(event.target.value);
     setConnectionTestState('idle');
-    updateApiEndpointPreview();
   });
+  const opacitySlider = document.getElementById('selectionBoxOpacity');
+  opacitySlider.addEventListener('input', updateSelectionBoxOpacityValue);
+  opacitySlider.addEventListener('pointerdown', () => opacitySlider.classList.add('pointer-focused'));
+  for (const event of ['keydown', 'blur']) {
+    opacitySlider.addEventListener(event, () => opacitySlider.classList.remove('pointer-focused'));
+  }
 
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
     const mode = document.getElementById('uiTheme').value;

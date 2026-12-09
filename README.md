@@ -6,16 +6,17 @@
 
 Chrome 插件版是目前推荐使用的版本，主要支持：
 
-- **多 Provider 支持**：可在设置页选择 `OpenAI Responses`、`OpenAI Completions`、`OpenAI-Compatible`、`DeepSeek`、`Qwen`、`Google`。
+- 设置页提供 **25 个 Provider**，支持 JSON 和 SSE 响应。
 - **完整设置页**：按 `System / Language / API / Request / Hotkey / Debug` 分组管理配置。
 - **连接测试**：可在模型配置旁直接测试 API 连通性，成功后显示绿色勾选状态。
 - **配置导入导出**：支持 JSON 格式导入/导出配置；导入前会二次确认，避免误覆盖当前配置。
 - **块级按需翻译**：进入选择模式后，点击页面块即可就地翻译，不需要整页盲翻。
+- **选框外观**：在 System Settings 调整选框线型和不透明度。不透明度同时作用于边框和蒙层，默认显示橙色虚线。
 - **原文/译文切换**：已翻译区域再次点击可在原文和译文之间切换。
 - **多选批处理**：按住多选修饰键连续选择多个 DOM 块，松开后统一发起翻译。
 - **分批与并发控制**：可配置单次请求最大分段数、API 并发请求数、请求超时与最大重试次数。
 - **请求结果缓存**：可缓存分批翻译结果，重复翻译相同内容时减少 API 请求。
-- **Provider 缓存能力**：OpenAI、Google 支持显式缓存开关。
+- **Provider 提示词缓存**：复用固定翻译规则，并在流程调试日志中显示接口返回的缓存读取和写入 Token 数。
 - **结构化输出与自动降级**：默认使用结构化输出提升稳定性，不兼容时可自动降级重试。
 - **复杂 DOM 兼容**：对 custom elements 和高风险重排块自动启用 fallback，降低页面结构错位概率。
 - **移动端手势**：支持双击进入选择模式、三指取消（油猴脚本+移动端使用）。
@@ -66,9 +67,11 @@ Chrome 插件版是目前推荐使用的版本，主要支持：
 - 校验项包括：长度一致、`id` 完整、不重复、顺序可重建。
 - 可开启请求结果缓存：命中时直接复用缓存译文，未命中才发起请求；缓存项按 TTL（小时）自动过期。
 - 选项页支持“一键清空请求缓存”，会同步广播到各页面 frame。
-- `Prompt Cache` 支持普通模式与占位符模式分别使用不同缓存键（`promptCacheKey` / `promptCacheKeyPlaceholder`）。
-- `Prompt Cache` 生效前提：翻译规则前缀要固定且足够长；默认内置提示词已满足该条件。
-- OpenAI 可选“提示词缓存预热”：连续未命中达到设置阈值后自动预热。Responses 与 Completions 都复用完整的稳定 `developer` 前缀；下一次正常翻译以 API 返回的 `cached_tokens` 验证结果。
+- OpenAI、Azure OpenAI、Grok、Kimi、火山方舟、TokenHub 和 Mistral 使用固定缓存键。普通模式和占位符模式可以各用一个键。
+- Claude、Qwen、Vertex AI 和百度千帆支持在 API Settings 手动开启显式前缀缓存。Gemini 沿用原有开关，Gemini 4 使用服务端隐式缓存。
+- Azure OpenAI 使用自定义部署名时，可为支持显式断点的部署手动开启该选项。
+- OpenAI Responses 的 GPT-5.6 及后续模型支持可选预热。连续收到未命中报告且未写入缓存时，扩展可用固定前缀发起预热。
+- 实际命中取决于模型的最短可缓存前缀、保留时间和服务端调度。可在“流程调试日志”中查看接口返回的读取和写入 Token 数。
 
 4. **渲染分支与切换机制**
 - **普通 DOM**：构建译文克隆节点，插入源节点后方并隐藏原文。
@@ -103,14 +106,37 @@ Chrome 插件版是目前推荐使用的版本，主要支持：
 - `apiKey`
 - `model`
 
-Chrome 插件版还可以在设置页选择 `API Provider`，当前支持：
+在设置页选择 `API Provider` 后，插件会按该接口补齐基础地址。已填写的标准完整端点可直接使用，以设置页预览的请求地址为准。浏览器同步会为旧版设备保留可用的接口地址。选用旧版无法调用的接口时，旧版设备会暂停翻译。可导入旧版 JSON，导出时使用当前设置。
 
-- `OpenAI Responses`
-- `OpenAI Completions`
-- `OpenAI-Compatible`
-- `DeepSeek`
-- `Qwen`
-- `Google`
+最大输出 Token 数和 Temperature 可以留空，使用接口默认值。Claude 的接口要求提供输出上限，留空时扩展填入 4096 Token。
+
+#### API Provider 列表
+
+- Custom / OpenAI-Compatible
+- OpenAI / Responses
+- OpenAI / Chat Completions
+- Azure OpenAI / Responses
+- Azure OpenAI / Chat Completions
+- Anthropic / Claude
+- Google / Gemini
+- Google / Vertex AI
+- xAI Grok / Responses
+- xAI Grok / Chat Completions
+- Alibaba / Qwen Text
+- Alibaba / Qwen Multimodal
+- Moonshot Kimi / Responses
+- Moonshot Kimi / Chat Completions
+- Z.AI / GLM
+- DeepSeek / Responses
+- DeepSeek / Chat Completions
+- Volcengine / Ark / Chat Completions
+- Volcengine / Ark / Responses
+- Baidu / Qianfan
+- Tencent / TokenHub
+- MiniMax / ChatCompletion V2
+- Mistral AI / Mistral
+- Groq / Cloud
+- Cohere / Compatibility API
 
 ### 4.2 快捷键与手势
 
@@ -135,16 +161,14 @@ Chrome 插件版还可以在设置页选择 `API Provider`，当前支持：
 
 ### 4.4 特殊配置说明
 
-**Qwen Provider 说明：**
+**Qwen 和 Vertex AI**
 
-- `Qwen` 走 DashScope REST 接口，请在 `API Endpoint URL` 中填写完整 endpoint，而不是 base URL。
-- 纯文本模型（如 `qwen-plus`）使用：
-  `https://dashscope.aliyuncs.com/api/v1/services/aigc/text-generation/generation`
-- 多模态模型（如 `qwen3.7-plus` 或 `qwen3-vl-plus`）使用：
-  `https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation`
-- `Qwen Thinking` 默认关闭；开启后会发送 `enable_thinking`、`thinking_budget`，其中 `Thinking Budget` 默认 `0`。
+- `Alibaba / Qwen Text` 和 `Alibaba / Qwen Multimodal` 可填写 DashScope 基础地址（例如 `https://dashscope.aliyuncs.com/api/v1`）或对应的完整端点。旧版 `Qwen` 继续使用配置里的完整 URL，包括自定义代理路径和查询参数。
+- `Qwen Thinking` 默认关闭。开启后会发送 `enable_thinking` 和 `thinking_budget`，其中 `Thinking Budget` 默认 `0`。
 - Qwen 模式下的 `Reasoning Effort` 会发送为 DashScope `reasoning_effort`，该参数用于控制 DeepSeek-V4 系列推理力度。
-- Qwen 的结构化输出不支持 JSON Schema；当 `Output Format` 选择结构化 JSON 时，插件会使用 `response_format: { "type": "json_object" }`，并在系统提示词末尾追加 JSON 输出格式要求。
+- `Google / Vertex AI` 的地址应包含 `/v1/projects/{project}/locations/{location}/publishers/google`，访问令牌使用 Google Cloud OAuth 访问令牌。
+
+结构化 JSON 按接口和模型使用原生 Schema、JSON Object 或提示词约束。启用自动降级后，接口明确拒绝当前格式时，插件会尝试适用的备用格式或仅保留提示词约束。收到完整回复后，插件会校验分段数量、ID 和文本类型。
 
 ## 5. 许可证
 

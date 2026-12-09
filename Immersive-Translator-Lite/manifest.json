@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Immersive Translator Lite",
-  "version": "0.0.8",
-  "description": "Block-level immersive translator powered by OpenAI, Google, DeepSeek, Qwen and OpenAI-Compatible LLM APIs.",
+  "version": "0.0.9",
+  "description": "Block-level immersive translator powered by 25 types LLM APIs.",
   "permissions": [
     "storage",
     "unlimitedStorage",
@@ -36,8 +36,11 @@
         "<all_urls>"
       ],
       "js": [
+        "shared-providers.js",
         "shared-config.js",
+        "provider-cache.js",
         "content-config.js",
+        "provider-response.js",
         "content-api.js",
         "content-dom.js",
         "content-ui.js",

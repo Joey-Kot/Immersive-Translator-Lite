@@ -17,10 +17,15 @@ const MESSAGE_TYPES = {
   PING_FRAME_STATUS: 'PING_FRAME_STATUS',
   FRAME_READY: 'FRAME_READY',
   CLEAR_REQUEST_CACHE: 'CLEAR_REQUEST_CACHE',
-  API_REQUEST: 'API_REQUEST'
+  API_REQUEST: 'API_REQUEST',
+  PROVIDER_PREFIX_CACHE: 'PROVIDER_PREFIX_CACHE'
 };
 const REQUEST_CACHE_STORAGE_PREFIX = 'lit_request_cache_v1_';
 const API_REQUEST_TIMEOUT_MS = 120 * 1000;
+const PREFIX_CACHE_EXPIRY_MARGIN_MS = 60 * 1000;
+const PREFIX_CACHE_REJECTION_RETRY_MS = 5 * 60 * 1000;
+const PREFIX_CACHE_TEMPORARY_RETRY_MS = 30 * 1000;
+const prefixCacheOperations = new Map();
 
 async function sendToggleToAllFrames(tabId) {
   let frames = [];
@@ -157,7 +162,7 @@ async function proxyApiRequest(payload) {
     }
 
     const response = await fetch(request.endpoint, fetchOptions);
-    const responseText = await response.text().catch(() => '');
+    const responseText = await response.text();
     let json = null;
     let jsonParseError = '';
     if (responseText) {
@@ -190,6 +195,108 @@ async function proxyApiRequest(payload) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+function isPrefixCacheName(kind, name) {
+  if (typeof name !== 'string') return false;
+  switch (kind) {
+    case 'gemini':
+      return /^cachedContents\/[^/]+$/.test(name);
+    case 'vertex':
+      return /^projects\/[^/]+\/locations\/[^/]+\/cachedContents\/[^/]+$/.test(name);
+    case 'qianfan':
+      return /^cache-[\w-]+$/.test(name);
+    default:
+      return false;
+  }
+}
+
+async function getPrefixCacheKey(kind, request) {
+  // Vertex authorizes each use through IAM, including after an OAuth token refresh.
+  const credential = kind === 'vertex' ? null : request.headers.Authorization ?? request.headers['x-goog-api-key'];
+  const data = new TextEncoder().encode(JSON.stringify([kind, request.endpoint, request.body, credential]));
+  const digest = await crypto.subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+async function runPrefixCacheOperation(payload) {
+  const { kind, action } = payload;
+  const requestedAt = Date.now();
+  if (!['gemini', 'vertex', 'qianfan'].includes(kind) || !['resolve', 'invalidate', 'suppress', 'touch'].includes(action)) {
+    throw new Error('Invalid provider prefix cache operation.');
+  }
+  const key = action === 'resolve' ? await getPrefixCacheKey(kind, payload.request) : payload.key;
+  if (!/^[a-f\d]{64}$/i.test(key)) {
+    throw new Error('Invalid provider prefix cache key.');
+  }
+  const prefix = kind === 'gemini' ? 'lit_google_system_cache_v1_' : 'lit_provider_prefix_cache_v1_';
+  const storageKey = prefix + key;
+  // Serialize cache creation and updates across tabs and frames.
+  const previous = prefixCacheOperations.get(storageKey) ?? Promise.resolve();
+  const next = previous.catch(() => {}).then(async () => {
+    const record = (await chrome.storage.local.get(storageKey))[storageKey];
+    if (action === 'resolve') return { ...await resolvePrefixCache(storageKey, record, payload), key };
+    if (!record || record.name !== payload.name) return { ok: true };
+
+    if (action === 'suppress') {
+      const retryAfter = requestedAt + PREFIX_CACHE_REJECTION_RETRY_MS;
+      await chrome.storage.local.set({ [storageKey]: { ...record, retryAfter } });
+    } else if (action === 'invalidate') {
+      // Allow one immediate replacement for a missing cache before backing off.
+      const delay = PREFIX_CACHE_REJECTION_RETRY_MS;
+      const recentRejection = record.rejectedAt > requestedAt - delay;
+      const replacement = recentRejection
+        ? { retryAfter: Math.max(record.expiresAt, requestedAt + delay) }
+        : { rejectedAt: requestedAt };
+      await chrome.storage.local.set({ [storageKey]: replacement });
+    } else if (action === 'touch' && kind === 'qianfan' && Number.isFinite(record.ttlMs)) {
+      const expiresAt = requestedAt + record.ttlMs;
+      if (expiresAt > record.expiresAt) await chrome.storage.local.set({ [storageKey]: { ...record, expiresAt } });
+    }
+    return { ok: true };
+  });
+  prefixCacheOperations.set(storageKey, next);
+  return next.finally(() => {
+    if (prefixCacheOperations.get(storageKey) === next) prefixCacheOperations.delete(storageKey);
+  });
+}
+
+async function resolvePrefixCache(storageKey, record, payload) {
+  const { kind, request, ttlSeconds } = payload;
+  const now = Date.now();
+  if (record?.retryAfter > now) return { ok: true, name: null };
+  const expiryMargin = Math.min(PREFIX_CACHE_EXPIRY_MARGIN_MS, (record?.ttlMs ?? 3600 * 1000) / 10);
+  if (isPrefixCacheName(kind, record?.name) && record.expiresAt > now + expiryMargin) {
+    return { ok: true, name: record.name };
+  }
+
+  const result = await proxyApiRequest(request);
+  if (!result.ok) {
+    await chrome.storage.local.set({ [storageKey]: { retryAfter: Date.now() + PREFIX_CACHE_TEMPORARY_RETRY_MS } });
+    return result;
+  }
+  const { response } = result;
+  if (!response.ok) {
+    const status = response.status;
+    const retryDelay = [400, 403, 404, 422].includes(status) ? PREFIX_CACHE_REJECTION_RETRY_MS : PREFIX_CACHE_TEMPORARY_RETRY_MS;
+    await chrome.storage.local.set({ [storageKey]: { retryAfter: Date.now() + retryDelay } });
+    return { ok: false, error: `Prefix cache HTTP ${status}: ${response.text.slice(0, 300)}` };
+  }
+
+  const data = response.json;
+  const name = kind === 'qianfan' ? data?.id : data?.name;
+  if (!isPrefixCacheName(kind, name)) {
+    await chrome.storage.local.set({ [storageKey]: { retryAfter: Date.now() + PREFIX_CACHE_REJECTION_RETRY_MS } });
+    return { ok: false, error: 'Prefix cache response missing a resource name.' };
+  }
+  const ttl = Number(kind === 'qianfan' ? (data.ttl ?? ttlSeconds) : ttlSeconds);
+  const ttlMs = Number.isFinite(ttl) && ttl > 0 ? ttl * 1000 : 3600 * 1000;
+  const serverExpiry = Date.parse(data.expireTime);
+  const expiresAt = Number.isFinite(serverExpiry) ? serverExpiry : now + ttlMs;
+  const entry = { name, expiresAt, ttlMs };
+  if (record?.rejectedAt > now - PREFIX_CACHE_REJECTION_RETRY_MS) entry.rejectedAt = record.rejectedAt;
+  await chrome.storage.local.set({ [storageKey]: entry });
+  return { ok: true, name };
 }
 
 chrome.action.onClicked.addListener(async (tab) => {
@@ -233,6 +340,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         console.error('[LIT Background] API proxy failed:', error);
         sendResponse({ ok: false, error: String(error?.message || error) });
       });
+    return true;
+  }
+  if (message.type === MESSAGE_TYPES.PROVIDER_PREFIX_CACHE) {
+    Promise.resolve()
+      .then(() => runPrefixCacheOperation(message.payload))
+      .then(sendResponse)
+      .catch((error) => sendResponse({ ok: false, error: String(error?.message || error) }));
     return true;
   }
 });

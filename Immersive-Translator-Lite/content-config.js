@@ -14,7 +14,6 @@
 
   const SHARED_CONFIG = window.LocalBlockTranslatorSharedConfig;
   const SETTINGS_SCHEMA_VERSION = SHARED_CONFIG.SETTINGS_SCHEMA_VERSION;
-  const API_MODES = SHARED_CONFIG.API_MODES;
   const DEFAULT_CONFIG = SHARED_CONFIG.DEFAULT_TRANSLATION_CONFIG;
   const FIELD_TYPES = SHARED_CONFIG.FIELD_TYPES;
   const CONSTANTS = SHARED_CONFIG.CONSTANTS;
@@ -47,7 +46,8 @@
     function normalizeTranslationConfig(input) {
       const source = input && typeof input === 'object' ? input : {};
       const normalized = {};
-      for (const key of Object.keys(FIELD_TYPES)) {
+      for (const [key, type] of Object.entries(FIELD_TYPES)) {
+        if (type === 'optionalNumber') continue;
         normalized[key] = normalizeValueByType(source[key], DEFAULT_CONFIG[key]);
       }
       if (!Object.prototype.hasOwnProperty.call(source, 'promptCacheKeyPlaceholder')) {
@@ -69,12 +69,9 @@
       if (!Number.isInteger(normalized.maxConcurrentRequests) || normalized.maxConcurrentRequests <= 0) {
         normalized.maxConcurrentRequests = CONSTANTS.DEFAULT_MAX_CONCURRENT_REQUESTS;
       }
-      if (!API_MODES.includes(normalized.apiMode)) {
-        normalized.apiMode = DEFAULT_CONFIG.apiMode;
-      }
-      if (normalized.apiMode === 'openai_compatible') {
-        normalized.outputFormat = 'none';
-      }
+      window.LocalBlockTranslatorProviders.normalizeProviderConfig(normalized);
+      SHARED_CONFIG.normalizeGenerationConfig(normalized, source);
+      SHARED_CONFIG.normalizeSelectionBoxConfig(normalized);
       if (!['Alt', 'Ctrl', 'Shift', 'Meta'].includes(normalized.multipleSelectionModeHotkey)) {
         normalized.multipleSelectionModeHotkey = DEFAULT_CONFIG.multipleSelectionModeHotkey;
       }
@@ -83,7 +80,8 @@
 
     function normalizeSettingsPayload(rawSettings) {
       const base = buildDefaultSettingsPayload();
-      const candidate = rawSettings && typeof rawSettings === 'object' ? rawSettings : {};
+      const candidate = rawSettings && typeof rawSettings === 'object'
+        ? SHARED_CONFIG.restoreSyncedSettings(rawSettings) : {};
       const translationConfig = normalizeTranslationConfig(candidate.translationConfig);
       const uiTheme = ['light', 'dark', 'system'].includes(candidate.uiTheme) ? candidate.uiTheme : base.uiTheme;
       return {

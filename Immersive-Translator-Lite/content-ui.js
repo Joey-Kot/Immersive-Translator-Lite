@@ -13,6 +13,7 @@
   'use strict';
 
   const LAUNCHER_DRAG_THRESHOLD = 4;
+  const { applySelectionBoxAppearance } = window.LocalBlockTranslatorSharedConfig;
 
   function createUiClient(deps) {
     const CONFIG = deps.config;
@@ -93,18 +94,22 @@
       box.style.position = 'fixed';
       box.style.zIndex = '2147483647';
       box.style.pointerEvents = 'none';
-      box.style.border = '2px dashed #ff6a00';
-      box.style.background = 'rgba(255,106,0,0.08)';
       box.style.boxSizing = 'border-box';
       box.style.display = 'none';
       box.style.transition = 'all 0.04s linear';
       return box;
     }
 
+    function applyOverlayStyle() {
+      if (!overlayBox) return;
+      applySelectionBoxAppearance(overlayBox, CONFIG.selectionBoxStyle, CONFIG.selectionBoxOpacity);
+    }
+
     function mountOverlay() {
       removeOverlay();
       if (!document.body) return;
       overlayBox = createOverlayBox();
+      applyOverlayStyle();
       document.body.appendChild(overlayBox);
     }
 
@@ -400,6 +405,7 @@
 
     return {
       applyLauncherStyle,
+      applyOverlayStyle,
       hideOverlay,
       initLauncherButton,
       isLauncherTarget,
